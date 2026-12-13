@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.2
+- Fixed Verdant closing immediately on startup on Linux with CPUs that lack AVX (e.g. Intel Pentium/Celeron "Jasper Lake")
+- Verdant now keeps running if the system tray isn't available on your desktop
+
 ## 2.3.1
 - New options if unsubscribing a sender fails, so you could block or archive them instead
 - Improved updating capabilities & improved stability

@@ -1,2 +1,10 @@
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "target-feature=-crt-static"]
+
+# Bundled C code (SQLite via rusqlite) must run on any x86-64 CPU. Newer distro
+# GCCs (e.g. the Ubuntu one on CI runners) can default to AVX, which crashes with
+# SIGILL on CPUs without it (Intel Pentium/Celeron Jasper Lake, old Atoms, ...).
+# cc-rs picks these per-target variables up; they are not applied to other targets.
+[env]
+CFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64 -mtune=generic"
+CXXFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64 -mtune=generic"

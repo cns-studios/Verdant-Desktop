@@ -24,6 +24,38 @@ use tokio::sync::Mutex;
 
 use commands::app_config::{AppConfigState, get_app_config, load_app_config, update_app_config};
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let quit_i = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
+    let show_i = MenuItemBuilder::with_id("show", "Show Verdant").build(app)?;
+    let menu = MenuBuilder::new(app).item(&show_i).item(&quit_i).build()?;
+
+    let mut builder = TrayIconBuilder::with_id(commands::app_icon::TRAY_ID)
+        .menu(&menu)
+        .on_menu_event(|app: &tauri::AppHandle, event| match event.id.as_ref() {
+            "quit" => app.exit(0),
+            "show" => show_main_window(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray: &tauri::tray::TrayIcon, event| {
+            if let TrayIconEvent::Click { .. } = event {
+                show_main_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args: Vec<String> = std::env::args().collect();
@@ -92,33 +124,11 @@ pub fn run() {
                 sync::start_all_sync_tasks(app_handle, state_for_sync).await;
             });
 
-            let quit_i = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
-            let show_i = MenuItemBuilder::with_id("show", "Show Verdant").build(app)?;
-            let menu = MenuBuilder::new(app)
-                .item(&show_i)
-                .item(&quit_i)
-                .build()?;
-
-            let _tray = TrayIconBuilder::with_id(commands::app_icon::TRAY_ID)
-                .icon(app.default_window_icon().unwrap().clone())
-                .menu(&menu)
-                .on_menu_event(|app: &tauri::AppHandle, event| {
-                    match event.id.as_ref() {
-                        "quit" => { app.exit(0); }
-                        "show" => { if let Some(w) = app.get_webview_window("main") { let _ = w.show().unwrap(); let _ = w.set_focus().unwrap(); } }
-                        _ => {}
-                    }
-                })
-                .on_tray_icon_event(|tray: &tauri::tray::TrayIcon, event| {
-                    if let TrayIconEvent::Click { .. } = event {
-                        let app = tray.app_handle();
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show().unwrap();
-                            let _ = w.set_focus().unwrap();
-                        }
-                    }
-                })
-                .build(app)?;
+            // The tray is optional: some Linux desktops have no AppIndicator host (or the
+            // library is missing). That must never stop the app from starting.
+            if let Err(e) = build_tray(app) {
+                log::error!("Tray icon unavailable, continuing without it: {e}");
+            }
 
             commands::app_icon::apply_saved(&app.handle().clone());
 
@@ -139,8 +149,10 @@ pub fn run() {
                     s.run_in_background
                 });
 
-                if run_in_background && window.label() == "main" {
-                    window.hide().unwrap();
+                // Only hide to the tray when there is a tray to restore from.
+                let has_tray = window.app_handle().tray_by_id(commands::app_icon::TRAY_ID).is_some();
+                if run_in_background && has_tray && window.label() == "main" {
+                    let _ = window.hide();
                     api.prevent_close();
                 }
             }
